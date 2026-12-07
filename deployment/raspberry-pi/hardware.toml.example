@@ -1,5 +1,5 @@
 # Template for the board-specific adapter factory. Supply measured values.
-# NexCluster proposed wiring. Confirm against the actual bench before enabling.
+# NexCluster four-control bench, using BCM numbers.
 adc_model = "ADS1115"
 adc_interface = "I2C"
 adc_bus = 1
@@ -7,23 +7,22 @@ adc_address = 0x48
 fuel_adc_channel = 0
 battery_adc_channel = 1
 ldr_adc_channel = 2
-accelerator_bcm_gpio = 17
-mode_button_bcm_gpio = 27
+accelerator_bcm_gpio = 17 # Physical pin 11, switch to GND pin 9 or 14
+mode_button_bcm_gpio = 27 # Physical pin 13, switch to GND pin 9 or 14
 accelerator_active_high = false
 mode_button_active_high = false
-# Optional extra switches/buttons (uncomment the pins you wire up):
-# trip_button_bcm_gpio = 23
-# trip_button_active_high = false
-# parking_brake_bcm_gpio = 24
-# parking_brake_active_high = false
+mode_button_momentary = true
+trip_button_momentary = true
+trip_button_bcm_gpio = 23 # Physical pin 16, switch to GND pin 20
+trip_button_active_high = false
+parking_brake_bcm_gpio = 24 # Physical pin 18, switch to GND pin 20
+parking_brake_active_high = false
+parking_brake_momentary = false # Set true for a push button that springs back
+# Enable these only on a bench with a physical gear selector.
 # gear_p_bcm_gpio = 5
-# gear_p_active_high = false
 # gear_r_bcm_gpio = 6
-# gear_r_active_high = false
 # gear_n_bcm_gpio = 13
-# gear_n_active_high = false
 # gear_d_bcm_gpio = 19
-# gear_d_active_high = false
 # fuel_min =
 # fuel_max =
 # battery_ratio =

@@ -1,10 +1,12 @@
 """Board adapter supplies raw ADC readings and normalized button levels."""
 import asyncio
 import logging
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
 from math import isfinite
+from statistics import median
 from time import monotonic
 from typing import Protocol
 
@@ -41,9 +43,14 @@ class Calibration:
     poll_seconds: float
     debounce_seconds: float
     smoothing: float
+    mode_button_momentary: bool = False
+    trip_button_momentary: bool = False
+    parking_brake_momentary: bool = False
 
     def __post_init__(self):
-        if (not all(isfinite(value) for value in vars(self).values()) or
+        if (not all(type(value) is bool for value in (
+                self.mode_button_momentary, self.trip_button_momentary, self.parking_brake_momentary)) or
+                not all(isfinite(value) for value in vars(self).values()) or
                 self.fuel_max <= self.fuel_min or self.ambient_max <= self.ambient_min or
                 self.battery_ratio <= 0 or not 0 <= self.night_at < self.day_at <= 100 or
                 self.poll_seconds <= 0 or self.debounce_seconds < 0 or not 0 < self.smoothing <= 1):
@@ -83,6 +90,7 @@ class Processor:
         self.previous = VehicleState()
         self.accelerator = Debounce()
         self.mode_button = Debounce()
+        self.fuel_samples = deque(maxlen=3)
         self.parking_brake = Debounce()
         self.trip_button = Debounce()
         self.gear_debouncers = {key: Debounce() for key in ("P", "R", "N", "D")}
@@ -90,6 +98,9 @@ class Processor:
         self._selector: str | None = None
         self._has_gear_hardware = False
         self._shift_warning_until = 0.0
+        self._parking_engaged = False
+        self._trip_pressed_at: float | None = None
+        self._trip_reset_sent = False
         self.pending_trip_action: str | None = None
 
     def _update_gear_selector(self, raw: RawSample, now: float, speed: float | None, parking: bool | None) -> tuple[str | None, bool]:
@@ -124,6 +135,20 @@ class Processor:
     def _update_trip_button(self, raw_trip: bool | None, now: float) -> str | None:
         old_trip = self.trip_button.value
         new_trip = self.trip_button.update(raw_trip, now, self.config.debounce_seconds)
+        if self.config.trip_button_momentary:
+            if new_trip is True:
+                if old_trip is False:
+                    self._trip_pressed_at = now
+                    self._trip_reset_sent = False
+                if (self._trip_pressed_at is not None and not self._trip_reset_sent
+                        and now - self._trip_pressed_at >= 1.5):
+                    self._trip_reset_sent = True
+                    return "reset"
+                return None
+            action = "next" if (new_trip is False and self._trip_pressed_at is not None
+                                and not self._trip_reset_sent) else None
+            self._trip_pressed_at = None
+            return action
         if old_trip is not None and new_trip is not None and new_trip != old_trip:
             return "next"
         return None
@@ -132,10 +157,20 @@ class Processor:
         c, previous = self.config, self.previous
         elapsed = 0 if self.last is None else min(now - self.last, 2 * c.poll_seconds)
         self.last = now
-        fuel = percent(raw.fuel, c.fuel_min, c.fuel_max)
+        if raw.fuel is None or not isfinite(raw.fuel):
+            self.fuel_samples.clear()
+            fuel = None
+        else:
+            self.fuel_samples.append(raw.fuel)
+            fuel = percent(median(self.fuel_samples), c.fuel_min, c.fuel_max)
         battery = None if raw.battery_adc_volts is None else raw.battery_adc_volts * c.battery_ratio + c.battery_offset
         if battery is not None and not 0 <= battery <= 60:
             battery = None
+        if previous.sequence == 0 or (battery is None) != (previous.battery_voltage is None):
+            logging.getLogger(__name__).info(
+                "Battery input: ADC volts=%s, ratio=%g, offset=%g, reported volts=%s",
+                raw.battery_adc_volts, c.battery_ratio, c.battery_offset, battery,
+            )
         light = percent(raw.ambient, c.ambient_min, c.ambient_max)
         theme = previous.display_theme
         condition = "unavailable"
@@ -147,16 +182,29 @@ class Processor:
             theme, condition = "day", "bright"
         else:
             condition = "moderate"
+        old_button = self.mode_button.value
         new_button = self.mode_button.update(raw.mode_button, now, c.debounce_seconds)
         mode = previous.driving_mode
-        if new_button is True:
+        if c.mode_button_momentary:
+            if old_button is False and new_button is True:
+                mode = DrivingMode.SPORT if mode == DrivingMode.ECO else DrivingMode.ECO
+                logging.getLogger(__name__).info(
+                    "Driving mode changed to %s; fuel ADC volts=%s, fuel percent=%s",
+                    mode.value, raw.fuel, fuel,
+                )
+        elif new_button is True:
             mode = DrivingMode.SPORT
         elif new_button is False:
             mode = DrivingMode.ECO
         pressed = self.accelerator.update(raw.accelerator, now, c.debounce_seconds)
+        old_parking = self.parking_brake.value
         parking = self.parking_brake.update(raw.parking_brake, now, c.debounce_seconds)
+        if c.parking_brake_momentary and parking is not None:
+            if old_parking is False and parking is True:
+                self._parking_engaged = not self._parking_engaged
+            parking = self._parking_engaged
         selector, selector_confirmed = self._update_gear_selector(raw, now, previous.simulated_speed_kmh, parking)
-        drive_requested = bool(pressed) and not parking and (
+        drive_requested = bool(pressed) and not (parking or self._parking_engaged) and (
             not self._has_gear_hardware or (selector_confirmed and selector in ("D", "R"))
         )
         speed = None if pressed is None else next_speed(previous.simulated_speed_kmh or 0, drive_requested, mode, elapsed)

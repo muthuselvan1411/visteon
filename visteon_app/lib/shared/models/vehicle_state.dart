@@ -30,6 +30,15 @@ class VehicleState {
   final LightCondition lightCondition;
   final ClusterTheme clusterTheme;
 
+  // Approximate charge for a 12 V lead-acid battery at rest.
+  int? get estimatedBatteryPercent {
+    final volts = batteryVoltage;
+    if (volts == null || !volts.isFinite || volts < 10 || volts > 13) {
+      return null;
+    }
+    return ((volts - 11.8) / (12.7 - 11.8) * 100).clamp(0, 100).round();
+  }
+
   DataFreshness freshness(DateTime now) => sequence < 0
       ? DataFreshness.unavailable
       : (now.difference(receivedAt) > const Duration(seconds: 3)

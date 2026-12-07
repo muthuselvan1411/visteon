@@ -4,7 +4,7 @@ import math
 from datetime import datetime
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFont, QFontDatabase, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import QWidget
 
 from config import settings
@@ -18,6 +18,11 @@ class RealisticClusterWidget(QWidget):
     def __init__(self, state: VehicleState, parent=None, enable_startup_sweep=True):
         super().__init__(parent)
         self.state = state
+        families = QFontDatabase().families()
+        self._font_family = next(
+            (name for name in ("Instrument Sans", "DejaVu Sans", "Segoe UI") if name in families),
+            self.font().family(),
+        )
         self.setMinimumSize(640, 384)
         self._boot_elapsed = 0.0 if enable_startup_sweep else 1.0
         self._blink = False
@@ -32,9 +37,8 @@ class RealisticClusterWidget(QWidget):
     def advance_animations(self, dt):
         self._boot_elapsed = min(1.0, self._boot_elapsed + dt)
 
-    @staticmethod
-    def _text(painter, rect, text, size, color, alignment=Qt.AlignCenter, weight=QFont.DemiBold):
-        font = QFont("Segoe UI")
+    def _text(self, painter, rect, text, size, color, alignment=Qt.AlignCenter, weight=QFont.DemiBold):
+        font = QFont(self._font_family)
         font.setPixelSize(size)
         font.setWeight(weight)
         painter.setFont(font)
@@ -71,11 +75,19 @@ class RealisticClusterWidget(QWidget):
         scale = min(self.width() / WIDTH, self.height() / HEIGHT)
         painter.translate((self.width() - WIDTH * scale) / 2, (self.height() - HEIGHT * scale) / 2)
         painter.scale(scale, scale)
-        painter.fillRect(QRectF(0, 0, WIDTH, HEIGHT), gradient)
+        canvas = QRectF(0, 0, WIDTH, HEIGHT)
+        painter.fillRect(canvas, gradient)
+        wash = QRadialGradient(QPointF(400, 72), 465)
+        glow = QColor("#EF4444" if sport else "#22C55E")
+        glow.setAlpha(112 if night else 15)
+        wash.setColorAt(0, glow)
+        glow.setAlpha(0)
+        wash.setColorAt(1, glow)
+        painter.fillRect(canvas, wash)
 
         offline = state.external_speed_mode and not state.ws_connected
         stale = state.is_telemetry_stale()
-        self._header(painter, theme)
+        self._header(painter, theme, stale)
         self._gauge(painter, 139, None if stale else state.speed, 180,
                     (0, 60, 120, 180), "km/h", mode_color, track, theme)
         rpm = None if stale or state.speed is None else state.rpm / 1000
@@ -87,36 +99,62 @@ class RealisticClusterWidget(QWidget):
         self._navigation(painter, theme, nav_available)
         fuel = None if stale else state.fuel_level
         battery = None if stale else state.battery_voltage
+        charge = None
+        if battery is not None and 10 <= battery <= 13:
+            charge = max(0, min(100, math.floor((battery - 11.8) / (12.7 - 11.8) * 100 + 0.5)))
         fuel_color = theme.BATT_WARNING if fuel is not None and fuel <= settings.FUEL_LOW_WARNING else theme.BRAND
         batt_color = theme.BATT_WARNING if battery is not None and battery <= settings.BATTERY_LOW_WARNING else theme.NAV_ARROW
-        self._reading(painter, QRectF(274, 381, 120, 46), "Fuel",
+        self._reading(painter, QRectF(274, 381, 122, 46), "Fuel",
                       "—" if fuel is None else f"{fuel:.0f}%", None if fuel is None else fuel / 100,
                       fuel_color, track, theme)
-        self._reading(painter, QRectF(402, 381, 124, 46), "Battery",
-                      "—" if battery is None else f"{battery:.1f} V",
-                      None if battery is None else (battery - 10) / 5, batt_color, track, theme)
+        self._reading(painter, QRectF(404, 381, 122, 46), "Batt",
+                      "No signal" if battery is None else (
+                          "No estimate" if charge is None else f"≈{charge}%"
+                      ),
+                      None if charge is None else charge / 100, batt_color, track, theme)
         self._footer(painter, theme, mode_color, offline, stale)
 
-    def _header(self, painter, theme):
+    def _header(self, painter, theme, stale):
         state = self.state
+        painter.setPen(QPen(theme.BEZEL_INNER, 1))
+        painter.drawLine(QPointF(20, 46), QPointF(780, 46))
         for x, direction in ((28, "LEFT"), (772, "RIGHT")):
             active = self._blink and state.turn_signal in (direction, "HAZARD")
             self._draw_blinker_arrow(painter, x, 27, direction,
                                      theme.BLINKER_ON if active else theme.BEZEL_OUTER)
         ble = {True: "BLE connected", False: "BLE ready", None: "BLE —"}[state.ble_connected]
-        self._text(painter, QRectF(47, 13, 129, 28), ble, 13,
+        painter.setPen(QPen(theme.NAV_ARROW if state.ble_connected else theme.TEXT_SECONDARY, 1.5))
+        painter.drawPolyline(QPolygonF([
+            QPointF(49, 22), QPointF(58, 31), QPointF(54, 35),
+            QPointF(54, 17), QPointF(58, 21), QPointF(49, 30),
+        ]))
+        self._text(painter, QRectF(64, 13, 109, 28), ble, 13,
                    theme.NAV_ARROW if state.ble_connected else theme.TEXT_SECONDARY,
                    Qt.AlignLeft | Qt.AlignVCenter)
         if state.telemetry_source == "simulated":
             badge = QRectF(178, 17, 35, 20)
             self._card(painter, badge, theme, 6)
             self._text(painter, badge, "SIM", 10, theme.TEXT_SECONDARY)
-        self._text(painter, QRectF(338, 12, 124, 30), "Visteon", 19, theme.TEXT_PRIMARY)
+        if not stale and state.parking_brake is not None:
+            brake = theme.BATT_WARNING if state.parking_brake else theme.TEXT_SECONDARY
+            painter.setPen(QPen(brake, 1.8))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(QPointF(400, 26), 9, 9)
+            self._text(painter, QRectF(391, 17, 18, 18), "P", 12, brake)
         self._text(painter, QRectF(674, 13, 72, 28), datetime.now().strftime("%H:%M"),
                    17, theme.TEXT_PRIMARY, Qt.AlignRight | Qt.AlignVCenter)
 
     def _gauge(self, painter, x, value, maximum, labels, unit, accent, track, theme, tachometer=False):
         y, radius = 235, 92
+        halo = QRadialGradient(QPointF(x, y), 121)
+        glow = QColor(accent)
+        glow.setAlpha(58 if self.state.day_night_mode != "DAY" else 32)
+        halo.setColorAt(0, glow)
+        glow.setAlpha(0)
+        halo.setColorAt(1, glow)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(halo)
+        painter.drawEllipse(QPointF(x, y), 121, 121)
         arc = QRectF(x - radius, y - radius, radius * 2, radius * 2)
         painter.setBrush(Qt.NoBrush)
         painter.setPen(QPen(track, 6, Qt.SolidLine, Qt.RoundCap))
@@ -258,8 +296,23 @@ class RealisticClusterWidget(QWidget):
     def _reading(self, painter, rect, label, reading, ratio, color, track, theme):
         self._card(painter, rect, theme, 12)
         text_rect = rect.adjusted(11, 5, -11, -18)
-        self._text(painter, text_rect, label, 12, theme.TEXT_SECONDARY, Qt.AlignLeft | Qt.AlignVCenter)
-        self._text(painter, text_rect, reading, 14, theme.TEXT_PRIMARY, Qt.AlignRight | Qt.AlignVCenter)
+        self._text(painter, text_rect.adjusted(17, 0, 0, 0), label, 11,
+                   theme.TEXT_SECONDARY, Qt.AlignLeft | Qt.AlignVCenter)
+        self._text(painter, text_rect, reading, 11 if ratio is None else 15,
+                   theme.TEXT_PRIMARY, Qt.AlignRight | Qt.AlignVCenter, QFont.Bold)
+        x, y = text_rect.left(), text_rect.center().y()
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(color, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if label == "Fuel":
+            painter.drawRoundedRect(QRectF(x + 1, y - 6, 8, 13), 1, 1)
+            painter.drawLine(QPointF(x + 1, y - 1), QPointF(x + 9, y - 1))
+            painter.drawPolyline(QPolygonF([
+                QPointF(x + 9, y), QPointF(x + 13, y + 3), QPointF(x + 13, y - 3),
+            ]))
+        else:
+            painter.drawRoundedRect(QRectF(x, y - 4, 12, 8), 1, 1)
+            painter.drawLine(QPointF(x + 13, y - 1), QPointF(x + 13, y + 1))
+            painter.drawLine(QPointF(x + 4, y), QPointF(x + 8, y))
         bar = QRectF(rect.x() + 11, rect.bottom() - 13, rect.width() - 22, 5)
         painter.setPen(Qt.NoPen)
         painter.setBrush(track)
@@ -281,6 +334,11 @@ class RealisticClusterWidget(QWidget):
         self._text(painter, QRectF(84, 445, 72, 26), "/  SPORT", 14,
                    accent if state.drive_mode == "SPORT" else theme.TEXT_SECONDARY, Qt.AlignLeft | Qt.AlignVCenter)
         status = "Offline" if offline else ("Telemetry unavailable" if stale else state.day_night_mode)
+        if not offline and not stale:
+            trip = state.trip_info.get("active_trip")
+            distance = state.trip_info.get(f"trip_{trip.lower()}_km") if trip in ("A", "B") else None
+            if distance is not None:
+                status = f"{status}  ·  TRIP {trip}  {distance:.1f} km"
         if not stale and state.parking_brake:
             brake = "RELEASE PARK BRAKE" if state.parking_warning else "(P)  PARK BRAKE"
             self._text(painter, QRectF(239, 445, 322, 26), brake, 16 if state.parking_warning else 13,

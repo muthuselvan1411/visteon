@@ -80,3 +80,76 @@ def test_ambiguous_gear_inputs_do_not_request_acceleration():
     guarded = processor.update(conflicting, 0.2)
     assert guarded.gear == moving.gear
     assert guarded.simulated_speed_kmh < moving.simulated_speed_kmh
+
+
+def test_fuel_filters_single_sample_spikes_and_clears_on_sensor_loss():
+    processor = Processor(Calibration(
+        fuel_min=0, fuel_max=3.3, battery_ratio=1, battery_offset=0,
+        ambient_min=0, ambient_max=3.3, night_at=20, day_at=60,
+        poll_seconds=0.1, debounce_seconds=0, smoothing=1,
+    ))
+
+    def read(volts, now):
+        return processor.update(RawSample(volts, None, None, False, False), now).fuel_percent
+
+    assert read(1.65, 0.0) == 50
+    assert read(1.65, 0.1) == 50
+    assert read(3.3, 0.2) == 50
+    assert read(None, 0.3) is None
+    assert read(3.3, 0.4) == 100
+
+
+def test_four_control_bench_toggles_on_press_and_keeps_fuel_independent():
+    processor = Processor(Calibration(
+        fuel_min=0, fuel_max=3.3, battery_ratio=1, battery_offset=0,
+        ambient_min=0, ambient_max=3.3, night_at=20, day_at=60,
+        poll_seconds=0.02, debounce_seconds=0.02, smoothing=1,
+        mode_button_momentary=True, trip_button_momentary=True,
+    ))
+
+    def sample(now, mode, trip, parking=False):
+        return processor.update(RawSample(
+            1.65, None, None, True, mode, parking_brake=parking, trip_button=trip,
+        ), now)
+
+    sample(0.0, False, False)
+    sample(0.03, False, False)
+    sample(0.06, True, True)
+    pressed = sample(0.09, True, True)
+    assert pressed.driving_mode == DrivingMode.SPORT
+    assert pressed.fuel_percent == 50
+    assert pressed.simulated_speed_kmh > 0
+    assert processor.pending_trip_action is None
+
+    sample(0.12, False, False, parking=True)
+    released = sample(0.15, False, False, parking=True)
+    assert released.driving_mode == DrivingMode.SPORT
+    assert released.fuel_percent == 50
+    assert released.parking_warning
+    assert processor.pending_trip_action == "next"
+
+    sample(0.18, True, False)
+    assert sample(0.21, True, False).driving_mode == DrivingMode.ECO
+
+
+def test_momentary_brake_stays_engaged_and_trip_hold_resets_once():
+    processor = Processor(Calibration(
+        fuel_min=0, fuel_max=3.3, battery_ratio=1, battery_offset=0,
+        ambient_min=0, ambient_max=3.3, night_at=20, day_at=60,
+        poll_seconds=0.1, debounce_seconds=0, smoothing=1,
+        parking_brake_momentary=True, trip_button_momentary=True,
+    ))
+
+    def sample(now, brake, trip):
+        return processor.update(RawSample(
+            1.65, None, None, True, False, parking_brake=brake, trip_button=trip,
+        ), now)
+
+    sample(0, False, False)
+    assert sample(0.1, True, True).parking_brake
+    assert sample(1.7, False, True).parking_brake
+    assert processor.pending_trip_action == "reset"
+    sample(1.8, False, True)
+    assert processor.pending_trip_action is None
+    assert sample(1.9, True, False).parking_brake is False
+    assert processor.pending_trip_action is None

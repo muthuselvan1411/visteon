@@ -24,6 +24,7 @@ class HomeScreen extends ConsumerWidget {
     final live = current.freshness(now) == DataFreshness.live
         ? current
         : VehicleState.unavailable;
+    final batteryVoltage = live.batteryVoltage;
     return AppShell(
       index: 0,
       child: ListView(
@@ -79,10 +80,16 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                       children: [
                         _Reading(
-                          label: 'Battery',
-                          value: live.batteryVoltage == null
-                              ? '—'
-                              : '${live.batteryVoltage!.toStringAsFixed(1)} V',
+                          label: 'Battery (est.)',
+                          value: switch (live.estimatedBatteryPercent) {
+                            final int charge => '$charge%',
+                            null => batteryVoltage == null
+                                ? 'Unavailable'
+                                : 'No estimate',
+                          },
+                          detail: batteryVoltage == null
+                              ? 'Waiting for battery voltage'
+                              : '${batteryVoltage.toStringAsFixed(1)} V measured',
                         ),
                         const Divider(height: 28),
                         _Reading(
@@ -175,9 +182,10 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _Reading extends StatelessWidget {
-  const _Reading({required this.label, required this.value});
+  const _Reading({required this.label, required this.value, this.detail});
   final String label;
   final String value;
+  final String? detail;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,6 +205,8 @@ class _Reading extends StatelessWidget {
           ),
         ),
       ),
+      if (detail case final String text)
+        Text(text, style: Theme.of(context).textTheme.bodySmall),
     ],
   );
 }

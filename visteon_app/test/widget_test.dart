@@ -38,7 +38,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Backend connected'), findsOneWidget);
     expect(find.text('74%'), findsOneWidget);
-    expect(find.text('12.6 V'), findsOneWidget);
+    expect(find.text('89%'), findsOneWidget);
     expect(find.text('48 km/h'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Simulated (test)'), 250);
     expect(find.text('Simulated (test)'), findsOneWidget);

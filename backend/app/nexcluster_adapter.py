@@ -4,7 +4,7 @@ import logging
 import os
 import tomllib
 from contextlib import ExitStack
-from dataclasses import fields
+from dataclasses import MISSING, fields
 from pathlib import Path
 
 from .hardware import Calibration, RawSample
@@ -15,7 +15,11 @@ OPTIONAL_BUTTONS = ("parking_brake", "trip_button", "gear_p", "gear_r", "gear_n"
 
 class NexClusterAdapter:
     def __init__(self, config, adc_factory, button_factory):
-        self.calibration = Calibration(**{field.name: config[field.name] for field in fields(Calibration)})
+        self.calibration = Calibration(**{
+            field.name: config[field.name]
+            for field in fields(Calibration)
+            if field.default is MISSING or field.name in config
+        })
         self.channels = tuple(config[key] for key in (
             "fuel_adc_channel", "battery_adc_channel", "ldr_adc_channel"
         ))
@@ -51,18 +55,24 @@ class NexClusterAdapter:
         self._resources.callback(button.close)
         return button
 
-    def _read(self, getter):
+    def _read(self, getter, source):
         try:
             return getter()
         except OSError:
-            LOGGER.warning("NexCluster sensor read failed", exc_info=True)
+            LOGGER.warning("NexCluster sensor read failed: %s", source, exc_info=True)
             return None
 
     def _sample_sync(self):
-        volts = [self._read(lambda ch=channel: self.adc.read_voltage(ch)) for channel in self.channels]
-        buttons = [self._read(lambda b=button: b.is_pressed) for button in self.buttons]
+        volts = [
+            self._read(lambda ch=channel: self.adc.read_voltage(ch), f"{name} ADC AIN{channel}")
+            for name, channel in zip(("fuel", "battery", "ambient"), self.channels)
+        ]
+        buttons = [
+            self._read(lambda b=button: b.is_pressed, name)
+            for name, button in zip(("accelerator", "mode"), self.buttons)
+        ]
         optional = {
-            name: (None if button is None else self._read(lambda b=button: b.is_pressed))
+            name: (None if button is None else self._read(lambda b=button: b.is_pressed, name))
             for name, button in self.optional_buttons.items()
         }
         return RawSample(*volts, *buttons, **optional)
