@@ -12,8 +12,8 @@ from dbus_next.service import ServiceInterface, dbus_property, method
 
 from .models import VehicleState
 from .protocol import (
-    ACK_UUID, NAVIGATION_UUID, SERVICE_UUID, TELEMETRY_UUID, VERSION_UUID,
-    NavigationDecoder, encode_ack, encode_telemetry,
+    ACK_UUID, NAVIGATION_UUID, SERVICE_UUID, TELEMETRY_UUID, TRIP_STATUS_UUID, VERSION_UUID,
+    NavigationDecoder, encode_ack, encode_telemetry, encode_trip_status,
 )
 
 ROOT = "/org/visteon/cluster"
@@ -157,6 +157,7 @@ async def peripheral(store, ready, *, allow_simulation=False):
         if not await device.get_paired():
             raise RuntimeError("The configured BLE peer must already be paired")
         telemetry = Characteristic(TELEMETRY_UUID, ["read", "notify"], encode_telemetry(VehicleState(), 0))
+        trips = Characteristic(TRIP_STATUS_UUID, ["read", "notify"], encode_trip_status(None))
         ack = Characteristic(ACK_UUID, ["read", "notify"])
         navigation = NavigationWrite(peer_path, store, ack)
         peer_connected = await device.get_connected()
@@ -177,6 +178,7 @@ async def peripheral(store, ready, *, allow_simulation=False):
         for index, characteristic in enumerate((
             telemetry, navigation, ack,
             Characteristic(VERSION_UUID, ["read"], b"\x01\x03"),
+            trips,
         )):
             bus.export(f"{SERVICE}/char{index}", characteristic)
         bus.export(ADVERTISEMENT, Advertisement())
@@ -187,13 +189,21 @@ async def peripheral(store, ready, *, allow_simulation=False):
         ready.set()
         previous = None
         last_sent = 0.0
+        last_trip_sent = 0.0
         while True:
             if not bus.connected:
                 raise RuntimeError("BlueZ D-Bus connection lost")
             await store.set_ble_connected(peer_connected)
             state = await store.snapshot()
-            if ((state.telemetry_source == "simulated" and not allow_simulation) or
-                    time.time() - state.updated_at.timestamp() > 3):
+            unavailable = (
+                (state.telemetry_source == "simulated" and not allow_simulation)
+                or state.sequence == 0 or time.time() - state.updated_at.timestamp() > 3
+            )
+            trip_packet = encode_trip_status(None if unavailable else state)
+            if trip_packet != trips.value or (time.monotonic() - last_trip_sent >= 1):
+                trips.publish(trip_packet)
+                last_trip_sent = time.monotonic()
+            if unavailable:
                 state = VehicleState()
             now = time.monotonic()
             packet = encode_telemetry(state, int(now * 1000))

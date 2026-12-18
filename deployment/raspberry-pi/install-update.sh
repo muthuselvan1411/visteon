@@ -37,6 +37,12 @@ sudo systemctl daemon-reload
 mkdir -p "$HOME/visteon/NexCluster"
 cp -R "$staging/NexCluster/." "$HOME/visteon/NexCluster/"
 install -m 755 "$staging/deployment/raspberry-pi/start-hardware.sh" "$HOME/visteon/start-hardware.sh"
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+mkdir -p "$autostart"
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Visteon Dashboard' \
+    "Exec=/bin/sh \"$HOME/visteon/start-hardware.sh\" --autostart" \
+    > "$autostart/visteon-dashboard.desktop"
+sudo systemctl enable visteon.service
 install -m 755 "$staging/deployment/raspberry-pi/connect-hotspot.sh" "$HOME/visteon/connect-hotspot.sh"
 rm -f -- "$HOME/visteon/start-bench.sh"
 echo "Pi code installed."

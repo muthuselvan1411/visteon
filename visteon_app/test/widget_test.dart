@@ -26,7 +26,7 @@ void main() {
               'sequence': 4,
               'updated_at': DateTime.now().toUtc().toIso8601String(),
               'fuel_percent': 74,
-              'battery_voltage': 12.6,
+              'battery_voltage': 1.65,
               'simulated_speed_kmh': 48,
               'telemetry_source': 'simulated',
             }),
@@ -38,7 +38,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Backend connected'), findsOneWidget);
     expect(find.text('74%'), findsOneWidget);
-    expect(find.text('89%'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
     expect(find.text('48 km/h'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Simulated (test)'), 250);
     expect(find.text('Simulated (test)'), findsOneWidget);

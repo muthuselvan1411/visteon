@@ -7,6 +7,7 @@ adc_address = 0x48
 fuel_adc_channel = 0
 battery_adc_channel = 1
 ldr_adc_channel = 2
+ambient_inverted = true # High ADC voltage means darkness on this divider
 accelerator_bcm_gpio = 17 # Physical pin 11, switch to GND pin 9 or 14
 mode_button_bcm_gpio = 27 # Physical pin 13, switch to GND pin 9 or 14
 accelerator_active_high = false

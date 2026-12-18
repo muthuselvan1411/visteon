@@ -24,7 +24,9 @@ class HomeScreen extends ConsumerWidget {
     final live = current.freshness(now) == DataFreshness.live
         ? current
         : VehicleState.unavailable;
-    final batteryVoltage = live.batteryVoltage;
+    final trips = live.tripStatus;
+    String? tripKm(double? km) =>
+        km == null ? null : '${km.toStringAsFixed(1)} km';
     return AppShell(
       index: 0,
       child: ListView(
@@ -80,20 +82,18 @@ class HomeScreen extends ConsumerWidget {
                     child: Column(
                       children: [
                         _Reading(
-                          label: 'Battery (est.)',
-                          value: switch (live.estimatedBatteryPercent) {
+                          label: 'Battery',
+                          value: switch (live.batteryPercent) {
                             final int charge => '$charge%',
-                            null => batteryVoltage == null
-                                ? 'Unavailable'
-                                : 'No estimate',
+                            null => 'Unavailable',
                           },
-                          detail: batteryVoltage == null
-                              ? 'Waiting for battery voltage'
-                              : '${batteryVoltage.toStringAsFixed(1)} V measured',
                         ),
                         const Divider(height: 28),
                         _Reading(
-                          label: 'Simulated speed',
+                          label: 'Speed',
+                          detail: simulated && live.sequence >= 0
+                              ? 'Simulated (test)'
+                              : null,
                           value: live.simulatedSpeedKmh == null
                               ? '—'
                               : '${live.simulatedSpeedKmh!.round()} km/h',
@@ -140,11 +140,25 @@ class HomeScreen extends ConsumerWidget {
                 : live.clusterTheme.name,
           ),
           _StatusRow(
-            Icons.monitor_heart_outlined,
-            'Telemetry',
-            simulated && current.freshness(now) == DataFreshness.live
-                ? 'Simulated (test)'
-                : _freshness(current),
+            Icons.local_parking_outlined,
+            'Parking brake',
+            trips?.parkingWarning == true
+                ? 'Release brake'
+                : switch (trips?.parkingBrake) {
+                    true => 'Engaged',
+                    false => 'Released',
+                    null => null,
+                  },
+          ),
+          _StatusRow(
+            Icons.route_outlined,
+            trips?.activeTrip == 'A' ? 'Trip A (active)' : 'Trip A',
+            tripKm(trips?.tripAKm),
+          ),
+          _StatusRow(
+            Icons.route_outlined,
+            trips?.activeTrip == 'B' ? 'Trip B (active)' : 'Trip B',
+            tripKm(trips?.tripBKm),
           ),
           const SizedBox(height: 24),
           ListTile(
@@ -172,13 +186,6 @@ class HomeScreen extends ConsumerWidget {
       ),
     );
   }
-
-  String _freshness(VehicleState value) =>
-      switch (value.freshness(DateTime.now())) {
-        DataFreshness.live => 'Live',
-        DataFreshness.stale => 'Stale',
-        DataFreshness.unavailable => 'Unavailable',
-      };
 }
 
 class _Reading extends StatelessWidget {

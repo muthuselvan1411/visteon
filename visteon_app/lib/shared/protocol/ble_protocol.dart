@@ -9,6 +9,25 @@ abstract final class BleProtocol {
   static const navigationWriteUuid = '7b110003-94b0-4c7d-aed1-2c616869636c';
   static const navigationAckUuid = '7b110004-94b0-4c7d-aed1-2c616869636c';
   static const protocolVersionUuid = '7b110005-94b0-4c7d-aed1-2c616869636c';
+  static const tripStatusUuid = '7b110006-94b0-4c7d-aed1-2c616869636c';
+
+  static TripStatus? decodeTripStatus(List<int> bytes) {
+    if (bytes.length != 12 || bytes[0] != version) {
+      throw const FormatException('Invalid trip status frame');
+    }
+    if (bytes[1] == 0) return null;
+    if (bytes[1] > 2 || bytes[2] > 2 || bytes[3] > 1) {
+      throw const FormatException('Invalid trip status values');
+    }
+    final data = ByteData.sublistView(Uint8List.fromList(bytes));
+    return TripStatus(
+      activeTrip: bytes[1] == 1 ? 'A' : 'B',
+      parkingBrake: bytes[2] == 0 ? null : bytes[2] == 2,
+      parkingWarning: bytes[3] == 1,
+      tripAKm: data.getUint32(4, Endian.little) / 1000,
+      tripBKm: data.getUint32(8, Endian.little) / 1000,
+    );
+  }
 
   static VehicleState decodeTelemetry(List<int> bytes, {DateTime? receivedAt}) {
     if (bytes.length != 16) {

@@ -25,6 +25,24 @@ def test_processing_calibration_hysteresis_and_missing_values():
     assert last.simulated_speed_kmh is None
 
 
+def test_inverted_ldr_selects_night_in_darkness_and_when_missing():
+    processor = Processor(Calibration(
+        fuel_min=0, fuel_max=3.3, battery_ratio=1, battery_offset=0,
+        ambient_min=0, ambient_max=3.3, night_at=20, day_at=60,
+        poll_seconds=0.1, debounce_seconds=0.05, smoothing=1,
+        ambient_inverted=True,
+    ))
+
+    def read(volts, now):
+        return processor.update(RawSample(None, None, volts, False, False), now)
+
+    assert (read(3.2, 0.0).display_theme, read(3.2, 0.1).ambient_light_condition) == ("night", "dark")
+    assert read(0.2, 0.2).display_theme == "day"
+    assert read(1.7, 0.3).display_theme == "day"
+    missing = read(None, 0.4)
+    assert (missing.display_theme, missing.ambient_light_condition) == ("night", "unavailable")
+
+
 def test_processing_parking_brake_gear_selector_and_trip_button():
     fixture = Calibration(
         fuel_min=0, fuel_max=100, battery_ratio=1, battery_offset=0,

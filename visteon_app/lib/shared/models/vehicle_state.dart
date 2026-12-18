@@ -6,6 +6,21 @@ enum ClusterTheme { day, night, unavailable }
 
 enum DataFreshness { live, stale, unavailable }
 
+class TripStatus {
+  const TripStatus({
+    this.tripAKm,
+    this.tripBKm,
+    this.activeTrip,
+    this.parkingBrake,
+    this.parkingWarning = false,
+  });
+  final double? tripAKm;
+  final double? tripBKm;
+  final String? activeTrip;
+  final bool? parkingBrake;
+  final bool parkingWarning;
+}
+
 class VehicleState {
   const VehicleState({
     required this.protocolVersion,
@@ -16,6 +31,7 @@ class VehicleState {
     this.simulatedSpeedKmh,
     this.drivingMode,
     this.acceleratorPressed,
+    this.tripStatus,
     this.lightCondition = LightCondition.unavailable,
     this.clusterTheme = ClusterTheme.unavailable,
   });
@@ -29,15 +45,29 @@ class VehicleState {
   final bool? acceleratorPressed;
   final LightCondition lightCondition;
   final ClusterTheme clusterTheme;
+  final TripStatus? tripStatus;
 
-  // Approximate charge for a 12 V lead-acid battery at rest.
-  int? get estimatedBatteryPercent {
+  int? get batteryPercent {
     final volts = batteryVoltage;
-    if (volts == null || !volts.isFinite || volts < 10 || volts > 13) {
+    if (volts == null || !volts.isFinite) {
       return null;
     }
-    return ((volts - 11.8) / (12.7 - 11.8) * 100).clamp(0, 100).round();
+    return (volts / 3.3 * 100).clamp(0, 100).round();
   }
+
+  VehicleState withTripStatus(TripStatus? details) => VehicleState(
+    protocolVersion: protocolVersion,
+    sequence: sequence,
+    receivedAt: receivedAt,
+    fuelPercent: fuelPercent,
+    batteryVoltage: batteryVoltage,
+    simulatedSpeedKmh: simulatedSpeedKmh,
+    drivingMode: drivingMode,
+    acceleratorPressed: acceleratorPressed,
+    lightCondition: lightCondition,
+    clusterTheme: clusterTheme,
+    tripStatus: details,
+  );
 
   DataFreshness freshness(DateTime now) => sequence < 0
       ? DataFreshness.unavailable

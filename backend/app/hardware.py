@@ -46,10 +46,12 @@ class Calibration:
     mode_button_momentary: bool = False
     trip_button_momentary: bool = False
     parking_brake_momentary: bool = False
+    ambient_inverted: bool = False
 
     def __post_init__(self):
         if (not all(type(value) is bool for value in (
-                self.mode_button_momentary, self.trip_button_momentary, self.parking_brake_momentary)) or
+                self.mode_button_momentary, self.trip_button_momentary,
+                self.parking_brake_momentary, self.ambient_inverted)) or
                 not all(isfinite(value) for value in vars(self).values()) or
                 self.fuel_max <= self.fuel_min or self.ambient_max <= self.ambient_min or
                 self.battery_ratio <= 0 or not 0 <= self.night_at < self.day_at <= 100 or
@@ -172,10 +174,12 @@ class Processor:
                 raw.battery_adc_volts, c.battery_ratio, c.battery_offset, battery,
             )
         light = percent(raw.ambient, c.ambient_min, c.ambient_max)
-        theme = previous.display_theme
+        if light is not None and c.ambient_inverted:
+            light = 100 - light
+        theme = "day" if previous.display_theme == "day" else "night"
         condition = "unavailable"
         if light is None:
-            theme = "unavailable"
+            theme = "night"
         elif light <= c.night_at:
             theme, condition = "night", "dark"
         elif light >= c.day_at:

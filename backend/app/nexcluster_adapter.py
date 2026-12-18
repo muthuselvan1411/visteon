@@ -15,6 +15,7 @@ OPTIONAL_BUTTONS = ("parking_brake", "trip_button", "gear_p", "gear_r", "gear_n"
 
 class NexClusterAdapter:
     def __init__(self, config, adc_factory, button_factory):
+        config = {"ambient_inverted": True, **config}
         self.calibration = Calibration(**{
             field.name: config[field.name]
             for field in fields(Calibration)

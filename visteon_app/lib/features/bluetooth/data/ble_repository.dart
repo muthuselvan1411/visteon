@@ -104,9 +104,69 @@ class BleRepository {
     }
     final telemetry = _telemetry!;
     await telemetry.setNotifyValue(true);
-    return telemetry.lastValueStream
+    final frames = telemetry.lastValueStream
         .where((value) => value.isNotEmpty)
         .map(BleProtocol.decodeTelemetry);
+    final trips = service.characteristics
+        .where(
+          (c) =>
+              c.uuid == Guid(BleProtocol.tripStatusUuid) &&
+              (c.properties.notify || c.properties.indicate),
+        )
+        .firstOrNull;
+    if (trips == null) return frames;
+    try {
+      await trips.setNotifyValue(true);
+    } catch (_) {
+      return frames;
+    }
+    return Stream.multi((output) {
+      VehicleState? latest;
+      TripStatus? details;
+      DateTime? detailsAt;
+
+      void publish() {
+        final state = latest;
+        if (state == null) return;
+        final age = detailsAt == null
+            ? null
+            : DateTime.now().difference(detailsAt!);
+        output.add(
+          state.withTripStatus(
+            age != null && age <= const Duration(seconds: 3) ? details : null,
+          ),
+        );
+      }
+
+      final telemetrySubscription = frames.listen(
+        (state) {
+          latest = state;
+          publish();
+        },
+        onError: output.addError,
+        onDone: output.close,
+      );
+      final tripSubscription = trips.lastValueStream
+          .where((value) => value.isNotEmpty)
+          .map(BleProtocol.decodeTripStatus)
+          .listen(
+            (status) {
+              details = status;
+              detailsAt = DateTime.now();
+              publish();
+            },
+            onError: (Object _) {
+              details = null;
+              publish();
+            },
+          );
+      output.onCancel = () async {
+        await Future.wait([
+          telemetrySubscription.cancel(),
+          tripSubscription.cancel(),
+        ]);
+      };
+    });
   }
 
   Future<void> disconnect() async {

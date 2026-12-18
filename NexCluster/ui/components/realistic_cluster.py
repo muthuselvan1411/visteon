@@ -99,18 +99,14 @@ class RealisticClusterWidget(QWidget):
         self._navigation(painter, theme, nav_available)
         fuel = None if stale else state.fuel_level
         battery = None if stale else state.battery_voltage
-        charge = None
-        if battery is not None and 10 <= battery <= 13:
-            charge = max(0, min(100, math.floor((battery - 11.8) / (12.7 - 11.8) * 100 + 0.5)))
+        charge = None if battery is None else max(0, min(100, math.floor(battery / 3.3 * 100 + 0.5)))
         fuel_color = theme.BATT_WARNING if fuel is not None and fuel <= settings.FUEL_LOW_WARNING else theme.BRAND
-        batt_color = theme.BATT_WARNING if battery is not None and battery <= settings.BATTERY_LOW_WARNING else theme.NAV_ARROW
+        batt_color = theme.BATT_WARNING if charge is not None and charge <= 20 else theme.NAV_ARROW
         self._reading(painter, QRectF(274, 381, 122, 46), "Fuel",
                       "—" if fuel is None else f"{fuel:.0f}%", None if fuel is None else fuel / 100,
                       fuel_color, track, theme)
         self._reading(painter, QRectF(404, 381, 122, 46), "Batt",
-                      "No signal" if battery is None else (
-                          "No estimate" if charge is None else f"≈{charge}%"
-                      ),
+                      "No signal" if charge is None else f"{charge}%",
                       None if charge is None else charge / 100, batt_color, track, theme)
         self._footer(painter, theme, mode_color, offline, stale)
 
@@ -333,12 +329,12 @@ class RealisticClusterWidget(QWidget):
                    accent if state.drive_mode == "ECO" else theme.TEXT_SECONDARY, Qt.AlignLeft | Qt.AlignVCenter)
         self._text(painter, QRectF(84, 445, 72, 26), "/  SPORT", 14,
                    accent if state.drive_mode == "SPORT" else theme.TEXT_SECONDARY, Qt.AlignLeft | Qt.AlignVCenter)
-        status = "Offline" if offline else ("Telemetry unavailable" if stale else state.day_night_mode)
+        status = "Offline" if offline else ("Telemetry unavailable" if stale else "")
         if not offline and not stale:
             trip = state.trip_info.get("active_trip")
             distance = state.trip_info.get(f"trip_{trip.lower()}_km") if trip in ("A", "B") else None
             if distance is not None:
-                status = f"{status}  ·  TRIP {trip}  {distance:.1f} km"
+                status = f"TRIP {trip}  {distance:.1f} km"
         if not stale and state.parking_brake:
             brake = "RELEASE PARK BRAKE" if state.parking_warning else "(P)  PARK BRAKE"
             self._text(painter, QRectF(239, 445, 322, 26), brake, 16 if state.parking_warning else 13,

@@ -60,6 +60,10 @@ In `/etc/visteon/visteon.env`, set `VISTEON_BLE_PEER_ADDRESS` to the paired Andr
 
 ## Start and test
 
+The installer enables `visteon.service` at boot and adds a desktop autostart entry for the user running the installer. The dashboard opens as soon as the desktop session starts and hardware telemetry is ready. To open it without signing in after each boot, enable **Desktop Auto Login** for that same user in Raspberry Pi OS.
+
+The NexCluster adapter defaults to `ambient_inverted = true` for the divider that reads high voltage in darkness. The dashboard uses night mode when the light reading is unavailable. An explicit `ambient_inverted = false` in the live hardware TOML selects the other divider polarity.
+
 While the Pi graphical desktop is logged in as the SSH user, run:
 
 ```sh
@@ -73,7 +77,9 @@ For the fuel potentiometer, measure the wiper voltage relative to ADC ground at 
 
 With the potentiometer held at mid-travel, press the momentary mode button and check `sudo journalctl -u visteon.service --since "2 minutes ago" --no-pager`. Mode changes log the raw fuel ADC voltage and the filtered percentage before publication. Compare consecutive presses. If raw voltage changes when the button is pressed, measure the wiper-to-ADC-ground voltage while pressing the button and check the ground and the selected analog input. If the ADC reading is unavailable, look for the sensor read failure in the same journal.
 
-The dashboard and phone estimate battery charge from resting 12 V lead-acid voltage using 11.8 V as 0% and 12.7 V as 100%. A valid voltage outside the 10–13 V estimation range displays “No estimate.” The phone shows the measured voltage below the percentage or status. A missing reading displays as unavailable. On service startup or when a reading becomes unavailable or recovers, the backend logs the raw battery ADC voltage and the voltage calculated using the configured ratio and offset. A reading around 0–3.3 V with `battery_ratio = 1` is the voltage at the ADC input. Measure the battery and the divider output with a multimeter and set `battery_ratio` to battery voltage divided by ADC input voltage if the divider offset is negligible.
+The dashboard and phone show the battery input on a 0–3.3 V scale: 0 V is 0%, 1.65 V is 50%, and 3.3 V is 100%. For the A1 input to map directly to this scale, use `battery_ratio = 1.0` and `battery_offset = 0.0`. The percentage describes the bench input level. A missing reading displays as unavailable. On service startup or when a reading becomes unavailable or recovers, the backend logs the raw battery ADC voltage and the reported voltage.
+
+The phone receives Trip A/B distances and parking-brake status through an optional BLE characteristic. Update both the Pi service and Android app, then reconnect. The existing 16-byte telemetry frame stays compatible.
 
 If startup fails, inspect both logs:
 

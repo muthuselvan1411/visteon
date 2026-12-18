@@ -89,6 +89,20 @@ VehicleState backendTelemetry(Map<String, dynamic> payload) {
     receivedAt: receivedAt,
     fuelPercent: fuel,
     batteryVoltage: battery,
+    tripStatus: TripStatus(
+      tripAKm: reading('trip_a_km', double.maxFinite),
+      tripBKm: reading('trip_b_km', double.maxFinite),
+      activeTrip: switch (payload['active_trip']) {
+        'A' => 'A',
+        'B' => 'B',
+        _ => null,
+      },
+      parkingBrake: switch (payload['parking_brake']) {
+        final bool engaged => engaged,
+        _ => null,
+      },
+      parkingWarning: payload['parking_warning'] == true,
+    ),
     simulatedSpeedKmh: reading('simulated_speed_kmh', 300),
     drivingMode: switch (payload['driving_mode']) {
       'eco' => DrivingMode.eco,
